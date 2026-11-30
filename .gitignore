@@ -8,6 +8,10 @@ tools/spike-clock/*.exe
 tools/spike-clock/*.obj
 tools/spike-clock/*.pdb
 
+# Project-scope agents: §8.1 installs them at user scope so they never enter a
+# repository. If a tool drops a copy here anyway, it stays local.
+.opencode/
+
 # Local documents: the contract, the live state, the reviews, the plans.
 # They live on disk, they never ship.
 MASTERHANDOFF.md

@@ -1,0 +1,190 @@
+# patick CI: three jobs that run, and a fourth one that is a template.
+#
+#   1. host        ubuntu-22.04, ubuntu-24.04, windows-2022. GCC, Clang and MSVC
+#                  build with fatal warnings and run the unit tests: arithmetic,
+#                  overflow edge, monotonicity, clock selection.
+#   2. sanitizers  ubuntu-24.04 with ASan + UBSan. The clock layer is small but it
+#                  is the part every later number depends on.
+#   3. arm64       ubuntu-24.04-arm: the only job that *executes* the cntvct_el0
+#                  path. A cross-compile would prove that it builds, not that it
+#                  runs.
+#   4. gate        commented out: it needs an exclusive bare-metal runner. See the
+#                  block at the bottom for what is missing.
+#
+# Tests that cannot run on the hardware exit 77, which is registered as
+# SKIP_RETURN_CODE: ctest reports them SKIPPED and still exits 0, so a green job
+# is not proof that the TSC path executed. It is proof that it did not fail.
+
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_BUILD_TYPE: Release
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. The supported matrix, no GPU, no CUDA toolkit.
+  # ---------------------------------------------------------------------------
+  host:
+    name: host (${{ matrix.os }}, ${{ matrix.cxx }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, cxx: g++ }
+          - { os: ubuntu-24.04, cxx: g++ }
+          # Two compilers on the same image: a header-only library is compiled by
+          # whoever consumes it, and GCC and Clang disagree on exactly the
+          # corners this code lives in (inline asm, __int128 under -Wpedantic).
+          - { os: ubuntu-24.04, cxx: clang++ }
+          - { os: windows-2022, cxx: cl }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # Ninja needs cl.exe on PATH on Windows; the action keeps it ahead of Git's
+      # own link.exe (going through bash would not).
+      - name: Setup MSVC developer command prompt (Windows only)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Toolchain
+        shell: bash
+        run: |
+          cmake --version
+          ninja --version
+
+      # GoogleTest is fetched by CMake only when tests are enabled, pinned to a tag.
+      - name: Configure (tests ON)
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DPATICK_BUILD_TESTS=ON
+          -DPATICK_BUILD_TOOLS=ON
+
+      - name: Build (warnings are errors)
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 600
+
+  # ---------------------------------------------------------------------------
+  # 2. AddressSanitizer + UndefinedBehaviorSanitizer.
+  #
+  # halt_on_error turns a UBSan report into a failed run instead of a line in the
+  # log: a clock that only "mentions" its own undefined behaviour has not been
+  # tested. Debug is the point here — optimisation would hide the line numbers.
+  # ---------------------------------------------------------------------------
+  sanitizers:
+    name: sanitizers (ASan + UBSan)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Toolchain
+        shell: bash
+        run: |
+          cmake --version
+          ninja --version
+
+      - name: Configure (ASan + UBSan, Debug)
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DPATICK_BUILD_TESTS=ON
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build --output-on-failure --timeout 600
+
+  # ---------------------------------------------------------------------------
+  # 3. ARM64 Linux: cntvct_el0 and cntfrq_el0, for real.
+  # ---------------------------------------------------------------------------
+  arm64:
+    name: arm64 (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: |
+          cmake --version
+          ninja --version
+
+      - name: Configure (tests ON)
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DPATICK_BUILD_TESTS=ON
+          -DPATICK_BUILD_TOOLS=ON
+
+      - name: Build (warnings are errors)
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 600
+
+  # ---------------------------------------------------------------------------
+  # 4. gate: TEMPLATE, deliberately commented out.
+  #
+  # Why it cannot simply be enabled: a GitHub-hosted runner is a shared VM. The
+  # gate compares a measurement against a baseline, and on a machine where another
+  # tenant can steal the core at any moment a PASS would be luck, not a
+  # measurement — which is the whole product this repository refuses to ship.
+  #
+  # What is missing to turn it on:
+  #   * a self-hosted runner labelled [self-hosted, bare-metal, performance], with
+  #     power management set to performance and no other jobs on it;
+  #   * the workflow must live on the default branch before GitHub will run it
+  #     from pull requests;
+  #   * a baseline captured on that very machine and committed as an artifact:
+  #     `patick run --json -- <bench> > baseline.json`;
+  #   * it is **not** a ctest entry: ctest runs on every developer machine, and a
+  #     gate that passes on a laptop teaches people to ignore it. It is a CI job
+  #     with its own runner, a fixed protocol (warmup 3, run 7 — not a flag) and
+  #     exit codes 0 pass / 1 regression / 2 suspect / 3 error;
+  #   * from M4, before the gate, a `patick doctor --json` step that must exit 0:
+  #     an untrusted machine produces SUSPECT, never a verdict.
+  #
+  # gate:
+  #   name: gate (self-hosted, bare metal)
+  #   runs-on: [self-hosted, bare-metal, performance]
+  #   steps:
+  #     - uses: actions/checkout@v5
+  #     - name: Configure
+  #       run: >
+  #         cmake -S . -B build -G Ninja
+  #         -DCMAKE_BUILD_TYPE=Release
+  #         -DPATICK_BUILD_TESTS=ON
+  #         -DPATICK_BUILD_TOOLS=ON
+  #     - name: Build
+  #       run: cmake --build build
+  #     - name: Doctor (the machine must be trusted before anything is measured)
+  #       run: ./build/patick doctor --json
+  #     - name: Gate
+  #       run: >
+  #         ./build/patick run --baseline docs/bench/baseline.json
+  #         --json -- ./build/bench_example

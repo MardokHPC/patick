@@ -1,0 +1,8 @@
+@PACKAGE_INIT@
+
+# patick is header-only and has no link-time dependency: the only system library
+# it uses (QPC, clock_gettime) comes from the platform, not from a package. There
+# is nothing to find_dependency() here.
+include("${CMAKE_CURRENT_LIST_DIR}/patickTargets.cmake")
+
+check_required_components(patick)

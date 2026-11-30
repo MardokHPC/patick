@@ -13,23 +13,24 @@
 // Counts every new/new[] this file defines; aligned new and CRT-internal malloc are not seen.
 std::size_t g_allocations = 0;
 
-void* operator new(std::size_t size) {
-    ++g_allocations;
-    if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
-    throw std::bad_alloc();
-}
-
-void* operator new[](std::size_t size) { return ::operator new(size); }
-
-// The nothrow forms must allocate from the same pool, or this file's delete frees foreign memory.
-void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+namespace {
+void* counted_alloc(std::size_t size) {
     ++g_allocations;
     return std::malloc(size == 0 ? 1 : size);
 }
+}  // namespace
 
-void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
-    return ::operator new(size, std::nothrow);
+void* operator new(std::size_t size) {
+    if (void* p = counted_alloc(size)) return p;
+    throw std::bad_alloc();
 }
+
+// Every form allocates through malloc so the matching delete is a plain free.
+void* operator new[](std::size_t size) { return counted_alloc(size); }
+
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept { return counted_alloc(size); }
+
+void* operator new[](std::size_t size, const std::nothrow_t&) noexcept { return counted_alloc(size); }
 
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete[](void* p) noexcept { std::free(p); }

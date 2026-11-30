@@ -29,7 +29,7 @@ inline std::uint64_t tsc_pair_end() noexcept { return tsc_end(); }
 
 /// The pair clock::init() selected, as the two reads a scope needs.
 inline clock_pair selected_clock() noexcept {
-    const clock_info& info = clock::init();
+    [[maybe_unused]] const clock_info& info = clock::init();
 #if PATICK_ARCH_X86_64
     if (info.source == clock_source::tsc && info.hz != 0) {
         return {"tsc", info.hz, &tsc_begin, &tsc_pair_end};

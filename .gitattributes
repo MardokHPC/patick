@@ -1,0 +1,32 @@
+# Sources and docs are LF everywhere; binaries are left untouched so that
+# Windows checkouts cannot corrupt them.
+* text=auto eol=lf
+
+*.hpp text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.cmake text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.py text eol=lf
+LICENSE text eol=lf
+
+# Batch helpers are CRLF: cmd.exe parses a LF-only .bat unreliably.
+*.bat text eol=crlf
+
+*.png binary
+*.jpg binary
+*.zip binary
+*.exe binary
+*.dll binary
+*.lib binary
+*.obj binary
+*.pdb binary
+
+# --- GitHub language bar ---------------------------------------------------
+# The sidebar should describe the code, not the probe artifacts.
+docs/**                linguist-documentation
+*.bat                  linguist-detectable=false

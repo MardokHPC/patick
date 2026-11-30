@@ -1,0 +1,16 @@
+# Build output
+build*/
+.vs/
+CMakeUserPresets.json
+
+# M0 spike output: the probe is throwaway, its artifact is not
+tools/spike-clock/*.exe
+tools/spike-clock/*.obj
+tools/spike-clock/*.pdb
+
+# Local documents: the contract, the live state, the reviews, the plans.
+# They live on disk, they never ship.
+MASTERHANDOFF.md
+HANDOFF.md
+*_REVIEW.md
+PLAN_*.md

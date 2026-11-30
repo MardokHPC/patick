@@ -1,13 +1,6 @@
 @echo off
-rem ---------------------------------------------------------------------------
-rem Host build: the clock layer and its tests. This is the configuration the
-rem `host` CI job runs, and it needs no GPU and no CUDA toolkit.
-rem
-rem Toolchain: Visual Studio 18 (Community) + Ninja.
-rem
-rem Usage:  build-host.bat [clean]
-rem    clean   delete the build directory first (a from-scratch build + test)
-rem ---------------------------------------------------------------------------
+rem Host build: Visual Studio x64 + Ninja, tests on, ctest last.
+rem Usage: build-host.bat [clean]
 setlocal
 set "VCVARS=%VCVARS%"
 if "%VCVARS%"=="" set "VCVARS=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"

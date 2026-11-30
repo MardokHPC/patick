@@ -2,15 +2,9 @@
 build*/
 .vs/
 CMakeUserPresets.json
-
-# M0 spike output: the probe is throwaway, its artifact is not
-tools/spike-clock/*.exe
-tools/spike-clock/*.obj
-tools/spike-clock/*.pdb
-
-# Project-scope agents: §8.1 installs them at user scope so they never enter a
-# repository. If a tool drops a copy here anyway, it stays local.
-.opencode/
+*.exe
+*.obj
+*.pdb
 
 # Local documents: the contract, the live state, the reviews, the plans.
 # They live on disk, they never ship.
@@ -19,12 +13,11 @@ HANDOFF.md
 *_REVIEW.md
 PLAN_*.md
 
-# Local state and QMan: the agents' operating notes, the machine description,
-# the measured numbers and the chronology stay on disk. This repository is
-# public: none of it ships, and none of it is in the history.
+# Local state and agent tooling: they describe this machine and this session.
 AGENTS.md
 PROGETTO.json
 STATO.md
 storico/
 tools/hooks/
 tools/verifica_memoria.py
+.opencode/

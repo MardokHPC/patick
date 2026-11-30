@@ -1,6 +1,4 @@
-// Main for the host suite. Exit code 77 is ctest's SKIP_RETURN_CODE: a test that
-// could not run on this hardware reports itself as skipped instead of writing a
-// pass it did not measure. ctest still exits 0 on a skip — see the CI comment.
+// 77 is ctest's SKIP_RETURN_CODE: hardware could not run the test, so do not report a pass.
 
 #include <gtest/gtest.h>
 

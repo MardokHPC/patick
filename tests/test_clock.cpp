@@ -1,7 +1,4 @@
-// Arithmetic, ordering and schema of the clock layer. Nothing here asserts a
-// duration: the timer floor lives in docs/bench/clock-floor.json, not in a test.
-// What the tests do assert is relationships between clocks, which is what §6
-// asks for and what a wrong frequency cannot survive.
+// Clock layer: arithmetic, ordering, schema. No test here asserts a duration.
 
 #include <gtest/gtest.h>
 
@@ -13,8 +10,7 @@ extern bool hardware_skip;
 
 namespace {
 
-// The calibrated TSC rate measured on the M0 machine (docs/bench/clock-floor.json).
-constexpr std::uint64_t kMeasuredTscHz = 3'695'994'810ull;
+constexpr std::uint64_t kMeasuredTscHz = 3'695'994'810ull;  // arithmetic fixture, not a measurement
 
 }  // namespace
 
@@ -28,20 +24,16 @@ TEST(TicksToNs, OneSecondOfMeasuredTscIsOneBillionNs) {
 }
 
 TEST(TicksToNs, OneHourStaysExact) {
-    // 3.696e9 * 3600 = 1.33e13 ticks; the intermediate product needs 128 bits.
     EXPECT_EQ(patick::ticks_to_ns(kMeasuredTscHz * 3600ull, kMeasuredTscHz),
               3'600'000'000'000ull);
 }
 
 TEST(TicksToNs, HandlesTheOverflowEdge) {
-    // 2^40 * 1e9 / 2^30 = 2^10 * 1e9, and the product is 1.1e21 > 2^64.
+    // Product is 1.1e21, past 2^64.
     EXPECT_EQ(patick::ticks_to_ns(1ull << 40, 1ull << 30), 1'024'000'000'000ull);
 }
 
 TEST(TicksToNs, SaturatesWhenTheQuotientDoesNotFit) {
-    // The real edge: a quotient beyond 64 bits. The __int128 path would wrap
-    // and the MSVC path would raise #DE inside a noexcept function; both must
-    // saturate instead.
     EXPECT_EQ(patick::ticks_to_ns(UINT64_MAX, 1'000'000'000ull - 1), UINT64_MAX);
 }
 
@@ -55,8 +47,6 @@ TEST(TicksToNs, IsNonDecreasingInTicks) {
 }
 
 TEST(TicksToNs, ZeroHzProducesZero) {
-    // hz == 0 is the "no usable clock" record, not a real rate: the conversion
-    // must not divide by zero and must not invent nanoseconds either.
     EXPECT_EQ(patick::ticks_to_ns(1'000'000'000ull, 0), 0ull);
 }
 
@@ -69,7 +59,7 @@ TEST(EstimateHz, RecoversAnExactFrequency) {
 }
 
 TEST(EstimateHz, ReportsTheGapAgainstANominalRate) {
-    // 3.696 GHz measured against a 3.66 GHz nameplate: about 1%, i.e. ~9.8e3 ppm.
+    // 3.696 GHz measured against a 3.66 GHz nameplate.
     const patick::hz_estimate off =
         patick::estimate_hz(kMeasuredTscHz, 1'000'000'000ull, 3'660'000'000ull);
     EXPECT_EQ(off.hz, kMeasuredTscHz);
@@ -86,8 +76,6 @@ TEST(EstimateHz, HasNoPpmWithoutANominal) {
 }
 
 TEST(Clock, CpuidNominalIsEitherZeroOrAPlausibleRate) {
-    // The guard that a blind CPUID read fails: a leaf beyond the maximum answers
-    // the highest basic leaf, and on Sandy Bridge that decodes to ~1.2 kHz.
     const std::uint64_t hz = patick::nominal_tsc_hz();
     if (hz == 0) {
         SUCCEED();
@@ -98,9 +86,7 @@ TEST(Clock, CpuidNominalIsEitherZeroOrAPlausibleRate) {
 }
 
 TEST(Clock, CpuidDecodeIgnoresALeafBeyondTheMaximum) {
-    // Sandy Bridge: max basic leaf 0x0D, so a blind cpuid(0x15) returns the
-    // XSAVE leaf. These are its real-looking values: 832 * 832 / 576 = 1202,
-    // a number no guard on "non-zero" can reject.
+    // Sandy Bridge max basic leaf 0x0D: 832 * 832 / 576 = 1202 looks like a rate.
     const patick::cpuid_result xsave_data{576, 832, 832, 0};
     const patick::detail::nominal_tsc decoded =
         patick::detail::decode_tsc_nominal(0x0Du, xsave_data, {});
@@ -109,7 +95,6 @@ TEST(Clock, CpuidDecodeIgnoresALeafBeyondTheMaximum) {
 }
 
 TEST(Clock, CpuidDecodeAcceptsARealLeaf15) {
-    // Coffee Lake shape: a 24 MHz crystal, ratio 154 -> 3.696 GHz.
     const patick::cpuid_result leaf15{1, 154, 24'000'000, 0};
     const patick::detail::nominal_tsc decoded =
         patick::detail::decode_tsc_nominal(0x16u, leaf15, {});
@@ -118,7 +103,6 @@ TEST(Clock, CpuidDecodeAcceptsARealLeaf15) {
 }
 
 TEST(Clock, CpuidDecodeRejectsAnImplausibleRate) {
-    // 20 MHz in leaf 16H is not a TSC: it is a field decoded from the wrong leaf.
     const patick::cpuid_result leaf16{20, 0, 0, 0};
     EXPECT_EQ(patick::detail::decode_tsc_nominal(0x16u, {}, leaf16).hz, 0ull);
 }
@@ -129,7 +113,6 @@ TEST(Clock, InitSelectsAndRecordsOneClock) {
     EXPECT_NE(ci.name, nullptr);
 
     if (ci.hz == 0) {
-        // The only honest answer when nothing is usable: the caller refuses.
         EXPECT_TRUE(ci.source == patick::clock_source::none);
     } else {
         EXPECT_TRUE(ci.source != patick::clock_source::none);
@@ -139,20 +122,15 @@ TEST(Clock, InitSelectsAndRecordsOneClock) {
     if (ci.source == patick::clock_source::tsc) {
         EXPECT_TRUE(ci.invariant_tsc);
         EXPECT_TRUE(ci.rdtscp);
-        // A TSC between 100 MHz and 10 GHz: anything outside is a decoded
-        // field, not a frequency.
         EXPECT_GE(ci.hz, 100'000'000ull);
         EXPECT_LE(ci.hz, 10'000'000'000ull);
     }
 
-    // A reference-backed choice reports that reference's own rate, not a
-    // plausible-looking constant.
     if (ci.source == patick::clock_source::qpc || ci.source == patick::clock_source::monotonic ||
         ci.source == patick::clock_source::cntvct) {
         EXPECT_EQ(ci.hz, ref.hz);
     }
 
-    // Selected once per process, never re-chosen.
     EXPECT_EQ(&patick::clock::init(), &patick::clock::init());
 }
 
@@ -164,8 +142,7 @@ TEST(Tsc, OneMillionReadsAreMonotonic) {
     }
     std::uint64_t previous = 0;
     for (int i = 0; i < 1'000'000; ++i) {
-        // Both halves of the pair, alternating: an inverted constant in
-        // tsc_begin() has to fail this test, not survive it.
+        // Both halves of the pair, alternating.
         const std::uint64_t begin = patick::tsc_begin();
         std::uint32_t aux = 0;
         const std::uint64_t end = patick::tsc_end(&aux);
@@ -176,9 +153,6 @@ TEST(Tsc, OneMillionReadsAreMonotonic) {
 }
 
 TEST(Clock, ConversionMatchesTheReferenceOverFiftyMilliseconds) {
-    // §6 asks for ticks->ns against a reference. This is a relationship between
-    // two clocks, not a duration: within 0.5% the brackets dominate, and a
-    // wrong frequency (1202 Hz, or a missing 1e9) is off by millions of ppm.
     const patick::clock_info& ci = patick::clock::init();
     const patick::reference_clock ref = patick::reference();
     if (ci.source != patick::clock_source::tsc || ci.hz == 0 || ref.hz == 0 || ref.now == nullptr) {
@@ -188,9 +162,7 @@ TEST(Clock, ConversionMatchesTheReferenceOverFiftyMilliseconds) {
 
     const std::uint64_t ref_start = ref.now();
     const std::uint64_t tsc_start = patick::tsc_begin();
-    // Bounded like the calibration itself: a reference that freezes has to fail
-    // the test in a second, not hang it until the ctest timeout — the same class
-    // of defect the library just stopped having.
+    // Bounded, so a frozen reference fails instead of hanging until the ctest timeout.
     constexpr int kMaxWindowAttempts = 20'000'000;
     std::uint64_t ref_end = ref_start;
     for (int attempt = 0; attempt < kMaxWindowAttempts; ++attempt) {
@@ -214,8 +186,7 @@ TEST(Clock, ConversionMatchesTheReferenceOverFiftyMilliseconds) {
 
 namespace {
 
-// Synthetic references for the paths real hardware refuses to exercise on
-// demand: a clock that freezes, and one that moves once and then freezes.
+// Synthetic references: a frozen clock, a free-running one, a backwards one.
 std::uint64_t g_synthetic_calls = 0;
 
 std::uint64_t synthetic_never_moves() noexcept { return 42ull; }
@@ -235,10 +206,6 @@ std::uint64_t synthetic_one_then_stall() noexcept {
 }  // namespace
 
 TEST(ReferenceClock, AReferenceMustBeSeenAdvancingToCount) {
-    // QueryPerformanceCounter can report a frequency and then fail the read, and
-    // a failing clock_gettime returns 0: both look like a usable reference until
-    // it is watched. Without this probe the record claims a clock whose every
-    // sample is 0 ns.
     g_synthetic_calls = 0;
     const patick::reference_clock stalled{"synthetic", 1'000'000'000ull, &synthetic_never_moves};
     EXPECT_FALSE(patick::detail::reference_advances(stalled));
@@ -247,8 +214,7 @@ TEST(ReferenceClock, AReferenceMustBeSeenAdvancingToCount) {
     const patick::reference_clock moving{"synthetic", 1'000'000'000ull, &synthetic_free_running};
     EXPECT_TRUE(patick::detail::reference_advances(moving));
 
-    // Changing is not advancing: a clock that counts down passes a `!=` check
-    // and would be accepted as a reference for the non-TSC path.
+    // Changing is not advancing: counting down passes a `!=` check.
     g_synthetic_calls = 0;
     const patick::reference_clock backwards{"synthetic", 1'000'000'000ull, &synthetic_backwards};
     EXPECT_FALSE(patick::detail::reference_advances(backwards));
@@ -264,11 +230,8 @@ TEST(Clock, AReferenceThatNeverMovesYieldsNoRate) {
 }
 
 TEST(Clock, AStallingReferenceYieldsNoRateInsteadOfAnAbsurdOne) {
-    // Moves once, then freezes: `ref_end > ref_start` stays true forever, so a
-    // stall detector that compares against the first sample never fires, the
-    // loop burns its whole budget and the rate comes out around 1e17 Hz. The
-    // band has to reject what the measurement produces, not only what CPUID
-    // decodes.
+    // Moves once then freezes, so the loop burns its budget and the rate comes
+    // out around 1e17 Hz unless the band rejects it.
     g_synthetic_calls = 0;
     const patick::reference_clock stalling{"synthetic", 1'000'000'000ull,
                                            &synthetic_one_then_stall};

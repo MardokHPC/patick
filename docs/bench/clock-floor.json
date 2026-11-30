@@ -1,6 +1,6 @@
 {
-  "schema": "patick/clock-floor/1",
-  "date": "2026-11-30T15:38:15Z",
+  "schema": "patick/clock-floor/3",
+  "date": "2026-11-30T19:25:34Z",
   "machine": {
     "os": "Windows",
     "os_version": "10.0.19045",
@@ -14,49 +14,57 @@
     "hypervisor": true,
     "hypervisor_vendor": "Microsoft Hv",
     "virtualization": "host_hypervisor",
-    "system_manufacturer": "System manufacturer",
-    "system_product": "System Product Name",
-    "bios_vendor": "American Megatrends Inc.",
+    "smbios_system_manufacturer": "System manufacturer",
+    "smbios_system_product": "System Product Name",
+    "smbios_bios_vendor": "American Megatrends Inc.",
+    "power_plan_guid": "4d56a5c0-e984-46a0-9320-9a1c29231ccb",
     "invariant_tsc": true,
     "rdtscp": true,
     "clock_source": "tsc",
-    "tsc_hz": 3695994810,
-    "tsc_hz_source": "calibrated against qpc",
-    "tsc_hz_measured": 3695994810,
+    "clock_hz": 3695996770,
+    "clock_nominal_hz": null,
+    "clock_nominal_note": "CPUID.15H/16H enumerate no rate on this CPU; the nameplate in cpu_brand is the only nominal, and it is not a measurement",
+    "clock_calibrated_by": "reference",
+    "clock_calibration_ppm": 2.0,
+    "reference_source": "qpc",
+    "reference_hz": 10000000,
     "qpc_frequency_hz": 10000000,
-    "power_plan_guid": "4d56a5c0-e984-46a0-9320-9a1c29231ccb",
     "clocksource": null,
     "governor": null,
-    "linux_fields_note": "clocksource and governor are Linux-only; on Windows the equivalents are the QPC source and the power plan GUID"
+    "linux_fields_note": "clocksource and governor are Linux-only; on Windows the reference is QPC, whose own source is not exposed to user space"
   },
   "method": {
     "samples_per_run": 10000,
     "runs": 3,
     "warmup_pairs": 1000,
-    "tsc_pair": "lfence; rdtsc ... rdtscp; lfence",
+    "patick_pair": "one patick::scope per sample: two clock reads, one write",
     "chrono_pair": "steady_clock::now() twice",
     "timer_overhead_subtracted": false,
-    "drift_window_ms": 200,
-    "drift_windows": 10
+    "drift_window_ms": 20,
+    "drift_windows": 10,
+    "protocol": "clock probe: 3 runs x 10000 pairs after 1000 warm-up pairs; not a protocol run, no minimum duration",
+    "pair_note": "the earlier probe put an lfence between the two reads; the library uses the contract pair, so the drop from 10.82 to 8.00 ns is one fence out of the window, not a faster clock"
   },
   "runs": [
-    {"run": 1, "chrono": {"min_ns": 0.00, "p10_ns": 0.00, "median_ns": 0.00, "p90_ns": 100.00, "max_ns": 100.00, "mean_ns": 13.20, "zeros": 8680}, "tsc": {"min_ns": 9.20, "p10_ns": 10.28, "median_ns": 10.82, "p90_ns": 10.82, "max_ns": 14130.97, "mean_ns": 12.04, "zeros": 0}},
-    {"run": 2, "chrono": {"min_ns": 0.00, "p10_ns": 0.00, "median_ns": 0.00, "p90_ns": 100.00, "max_ns": 20400.00, "mean_ns": 16.81, "zeros": 8665}, "tsc": {"min_ns": 9.20, "p10_ns": 10.28, "median_ns": 10.28, "p90_ns": 10.82, "max_ns": 137.99, "mean_ns": 10.60, "zeros": 0}},
-    {"run": 3, "chrono": {"min_ns": 0.00, "p10_ns": 0.00, "median_ns": 0.00, "p90_ns": 100.00, "max_ns": 100.00, "mean_ns": 13.46, "zeros": 8654}, "tsc": {"min_ns": 9.74, "p10_ns": 10.28, "median_ns": 10.82, "p90_ns": 10.82, "max_ns": 11.90, "mean_ns": 10.65, "zeros": 0}}
+    {"run": 1, "chrono": {"min_ns": 0.00, "p10_ns": 0.00, "median_ns": 0.00, "p90_ns": 100.00, "max_ns": 13200.00, "mean_ns": 15.21, "variance_ns": 18583.51, "zeros": 8610, "samples": 10000}, "patick": {"min_ns": 7.00, "p10_ns": 8.00, "median_ns": 8.00, "p90_ns": 8.00, "max_ns": 1582.00, "mean_ns": 8.18, "variance_ns": 247.98, "zeros": 0, "samples": 10000}},
+    {"run": 2, "chrono": {"min_ns": 0.00, "p10_ns": 0.00, "median_ns": 0.00, "p90_ns": 100.00, "max_ns": 100.00, "mean_ns": 13.93, "variance_ns": 1199.08, "zeros": 8607, "samples": 10000}, "patick": {"min_ns": 7.00, "p10_ns": 8.00, "median_ns": 8.00, "p90_ns": 8.00, "max_ns": 8159.00, "mean_ns": 8.88, "variance_ns": 6644.34, "zeros": 0, "samples": 10000}},
+    {"run": 3, "chrono": {"min_ns": 0.00, "p10_ns": 0.00, "median_ns": 0.00, "p90_ns": 100.00, "max_ns": 100.00, "mean_ns": 14.05, "variance_ns": 1207.72, "zeros": 8595, "samples": 10000}, "patick": {"min_ns": 7.00, "p10_ns": 8.00, "median_ns": 8.00, "p90_ns": 8.00, "max_ns": 15.00, "mean_ns": 8.01, "variance_ns": 0.05, "zeros": 0, "samples": 10000}}
   ],
   "summary": {
     "chrono_median_ns": 0.00,
-    "tsc_median_ns": 10.82,
+    "patick_median_ns": 8.00,
+    "chrono_spread": 0.000000,
+    "patick_spread": 0.000000,
+    "chrono_medians_ns": [0.00, 0.00, 0.00],
+    "patick_medians_ns": [8.00, 8.00, 8.00],
     "ratio": null,
-    "chrono_zero_fraction": 0.867,
+    "chrono_zero_fraction": 0.860,
     "chrono_floor_measurable": false,
-    "chrono_floor_note": "steady_clock reads in 100 ns steps; 87% of consecutive pairs read 0, so the floor is below the resolution and the ratio is not a measurement",
-    "tsc_drift_ppm": 7.9,
+    "chrono_floor_note": "steady_clock reads in 100 ns steps; 86% of consecutive pairs read 0, so the floor is below the resolution and the ratio is not a measurement",
+    "tsc_drift_ppm": 1.4,
     "drift_check": "unknown_or_same_source",
-    "drift_note": "on Windows 8+ QPC is TSC-based when the TSC is invariant, so this drift can be tautological; it is not evidence of an independent reference",
-    "baseline_trusted": true,
-    "baseline_note": "SMBIOS identifies physical hardware; the hypervisor bit comes from the host (VBS/Hyper-V), so the baseline is usable on this machine",
+    "drift_note": "a same-source reference cannot detect drift; the verdict-grade check is the doctor's",
     "tsc_usable": true,
-    "tsc_usable_rule": "invariant tsc and rdtscp and median pair below 200 ns"
+    "tsc_usable_rule": "the selected clock is the TSC, invariant and RDTSCP, with a median pair below 200 ns"
   }
 }

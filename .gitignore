@@ -18,3 +18,13 @@ MASTERHANDOFF.md
 HANDOFF.md
 *_REVIEW.md
 PLAN_*.md
+
+# Local state and QMan: the agents' operating notes, the machine description,
+# the measured numbers and the chronology stay on disk. This repository is
+# public: none of it ships, and none of it is in the history.
+AGENTS.md
+PROGETTO.json
+STATO.md
+storico/
+tools/hooks/
+tools/verifica_memoria.py

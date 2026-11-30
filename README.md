@@ -24,8 +24,7 @@ on stdout, exit codes 0/1/2/3. The product is the verdict and the refusal, not t
 
 A clock layer with a contract around it. The clock answers "how long did this take, and can the
 machine's answer be trusted?"; from M4 the CLI answers "did it regress, and is the comparison even
-valid?". The name is Patek + tick: it times things, it is not a watch brand. `patick` is the fifth
-library of the Q-CORP suite and the only one that runs on the CPU instead of a GPU.
+valid?". 
 
 The design decision that shapes everything: the clock is **chosen and recorded**, never assumed.
 `clock::init()` picks the TSC only when CPUID says it is invariant and `RDTSCP` is readable;
@@ -90,8 +89,6 @@ to know *where* the time went, you need a profiler.
 
 - **Not a profiler.** No timelines, no slices, no counters, no Chrome or Perfetto export. That is
   Tracy, Perfetto, Nsight.
-- **Not GPU.** The Q-CORP suite is GPU/HPC; this member is CPU-only and does not link or copy
-  `cuda-timer`.
 - **v0.1 has no timeline, ring buffer, HDR histogram, multi-thread measurement, macOS or Windows
   ARM64.** The matrix is x86-64 Linux, x86-64 Windows and ARM64 Linux. Apple Silicon does not expose
   `cntvct_el0` to user space, and Windows ARM64 is out of scope.

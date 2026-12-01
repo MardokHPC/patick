@@ -3,22 +3,24 @@
 [![CI](https://github.com/MardokHPC/patick/actions/workflows/ci.yml/badge.svg)](https://github.com/MardokHPC/patick/actions/workflows/ci.yml)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![C++](https://img.shields.io/badge/C%2B%2B-20-blue?logo=cplusplus&logoColor=white)
-![Status](https://img.shields.io/badge/status-M4%20of%206-orange)
+![Status](https://img.shields.io/badge/status-v0.1.0-orange)
 
 **Measure a C++20 function on the CPU and get a verdict — pass, regression, suspect — or a refusal
 when the machine cannot produce a credible number.** Header-only, zero dependencies, one JSON object
 on stdout, exit codes 0/1/2/3. The product is the verdict and the refusal, not the timer.
 
-> **Status: M4 of M6 — it measures, decides and refuses. The agent skill and the tag are M5.**
+> **Status: v0.1.0 — it measures, decides and refuses, and it ships the skill that tells an agent
+> what to do with the answer.**
 >
 > **In this tree:** the clock layer (`tsc.hpp`, `clock.hpp`: CPUID, `lfence; rdtsc` …
 > `rdtscp; lfence`, QPC / `CLOCK_MONOTONIC` / `cntvct_el0`, ticks→ns at 128 bits, a clock that is
 > chosen and recorded), the measurement layer (`protocol.hpp`, `stats.hpp`, `scope.hpp`), the report
 > layer (`json.hpp`, `fingerprint.hpp`, `verdict.hpp`, `report.hpp`, `verdict_report.hpp`: `patick/1`
 > documents, a writer that refuses what it cannot reread, a strict reader, the hard/soft machine
-> fields, the five reason codes), and the CLI: `patick doctor`, `patick run` and `patick compare`.
+> fields, the five reason codes), the CLI: `patick doctor`, `patick run` and `patick compare`, and
+> the skill in [`skills/patick/SKILL.md`](skills/patick/SKILL.md).
 >
-> **Not in this tree:** the agent skill, the installed docs and the `v0.1.0` tag (M5).
+> **Not in this tree:** the v0.2 ring buffer, timeline and trace export.
 
 ## What it is
 
@@ -137,10 +139,12 @@ and the CPU share is not a measurement — the `detail` names the resolution. On
 read from `CLOCK_PROCESS_CPUTIME_ID`, which ticks in nanoseconds, so the window is 50 ms and the
 `detail` says so.
 
-The first arm64 capture (a GitHub runner, Ubuntu 24.04 on an Azure VM) is refused for exactly that
-reason: one involuntary context switch in 50 ms, `NOISY_NEIGHBOR`, exit 2, on a machine whose CPU
-share was 99.7% of the wall. A shared runner is not a measurement host, and the doctor says so
-before a baseline is taken.
+The arm64 runner is where that check earns its keep. It has answered `trusted` — zero switches over
+its 50 ms window, [`docs/bench/doctor/2-github-arm64.json`](docs/bench/doctor/2-github-arm64.json) —
+and it has answered `NOISY_NEIGHBOR` on a window where one involuntary switch was enough to refuse.
+That document was not kept, so its numbers are not quoted: what is recorded here is the refusal, not
+a measurement. Both readings are honest about the moment they describe — a shared runner is not a
+measurement host, and the doctor reports what it saw, not what the host is.
 
 ## The verdict
 
@@ -206,7 +210,14 @@ went, you need a profiler.
 
 For an agent, the answer is the exit code plus one JSON object: `next_action` says `report-pass`,
 `report-regression`, `fix-environment` or `recapture-baseline`, and `fix` says it in a sentence a
-person can act on. The skill that teaches an agent to read it is M5.
+person can act on. The skill that teaches an agent to read it ships in
+[`skills/patick/SKILL.md`](skills/patick/SKILL.md): doctor, baseline, verdict, and each refusal with
+the thing it asks you to change.
+
+The three documents are [`docs/protocol.md`](docs/protocol.md) (the constants and the statistics),
+[`docs/verdict.md`](docs/verdict.md) (the exit codes, the five reason codes, the document) and
+[`docs/environment.md`](docs/environment.md) (the fingerprint, hard against soft, what makes a
+machine unfit).
 
 ## Limits
 
@@ -294,6 +305,16 @@ On WSL2, where the run windows do agree, the whole loop closes:
 `virtualization: guest` and the clock is `monotonic`, so it is evidence that the Linux path works,
 not a number to quote about the code.
 
+## Quality
+
+| what | value |
+|---|---|
+| tests | 31 ctest entries, 175 GoogleTest cases |
+| warnings | `-Wall -Wextra -Wpedantic -Werror` on GCC and Clang, `/W4 /WX` on MSVC |
+| CI | six jobs — `ubuntu-22.04` g++, `ubuntu-24.04` g++, `ubuntu-24.04` clang++, `windows-2022` MSVC, ASan+UBSan, `ubuntu-24.04-arm` — all of them run the same 31 entries |
+| what the tests assert | arithmetic, ordering, schema and exit codes; never a duration |
+| what no test covers | the real gate. It needs an exclusive bare-metal runner, so the job in the workflow is a commented template |
+
 ## Layout
 
 ```text
@@ -348,10 +369,14 @@ examples/
 docs/
 ├── protocol.md          the constants, the statistics, what the protocol does not do
 ├── verdict.md           exit codes, reason codes, error codes, the document
+├── environment.md       the fingerprint, hard against soft, what makes a machine unfit
 └── bench/               the artifacts, one file per captured run
+skills/
+└── patick/SKILL.md      the decision tree an agent follows: doctor, baseline, verdict, what to report
 cmake/patick-config.cmake.in
 CMakeLists.txt     INTERFACE target, fatal warnings, install + export
 build-host.bat     Windows host build (VS18 + Ninja) with tests on
+CHANGELOG.md       what each release contains, and what it does not
 ```
 
 ## License

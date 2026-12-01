@@ -356,7 +356,7 @@ run_stats summarise(std::vector<std::uint64_t>& samples) {
     return out;
 }
 
-run_stats from_measurement(const patick::Measurement& m) {
+run_stats run_stats_of(const patick::Measurement& m) {
     run_stats out;
     out.samples = m.samples;
     out.min_ns = m.min_ns;
@@ -506,7 +506,7 @@ int main() {
         chrono_medians.push_back(chrono_runs.back().median_ns);
 
         std::fprintf(stderr, "run %d\n", run + 1);
-        print_stats("patick", from_measurement(measurement));
+        print_stats("patick", run_stats_of(measurement));
         print_stats("chrono", chrono_runs.back());
     }
 
@@ -635,7 +635,7 @@ int main() {
     std::printf("  \"runs\": [\n");
     for (int run = 0; run < kRuns; ++run) {
         const run_stats patick_run =
-            from_measurement(patick_measurements[static_cast<std::size_t>(run)]);
+            run_stats_of(patick_measurements[static_cast<std::size_t>(run)]);
         const run_stats& chrono_run = chrono_runs[static_cast<std::size_t>(run)];
         const auto body = [](const run_stats& s) {
             std::printf("{\"min_ns\": %.2f, \"p10_ns\": %.2f, \"median_ns\": %.2f, \"p90_ns\": %.2f, "

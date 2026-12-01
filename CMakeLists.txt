@@ -80,6 +80,22 @@ if(PATICK_BUILD_TESTS)
     patick_add_test(patick_test_protocol tests/test_protocol.cpp)
     patick_add_test(patick_test_stats tests/test_stats.cpp)
     patick_add_test(patick_test_scope tests/test_scope.cpp)
+    patick_add_test(patick_test_json tests/test_json.cpp)
+    patick_add_test(patick_test_fingerprint tests/test_fingerprint.cpp)
+    patick_add_test(patick_test_report tests/test_report.cpp)
+    patick_add_test(patick_test_evaluate tests/test_evaluate.cpp)
+    target_include_directories(patick_test_evaluate PRIVATE ${CMAKE_SOURCE_DIR}/tools)
+    patick_add_test(patick_test_cpuinfo tests/test_cpuinfo.cpp)
+    target_include_directories(patick_test_cpuinfo PRIVATE ${CMAKE_SOURCE_DIR}/tools)
+
+    # The CLI smoke test runs the binary, so it exists only when the tools are built.
+    if(TARGET patick_cli)
+        add_test(NAME patick_cli_doctor
+            COMMAND ${CMAKE_COMMAND}
+                -DEXE=$<TARGET_FILE:patick_cli>
+                -DEXPECT=doctor
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_expect.cmake)
+    endif()
 endif()
 
 include(CMakePackageConfigHelpers)

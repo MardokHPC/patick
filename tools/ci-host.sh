@@ -28,6 +28,19 @@ for header in include/patick/*.hpp; do
     done
 done
 
+for header in tools/*.hpp; do
+    name="${header#tools/}"
+    printf '#include <%s>\n#include <%s>\n' "$name" "$name" > "$WORK/header-check.cpp"
+    for compiler in g++ clang++; do
+        if "$compiler" "${FLAGS[@]}" -Iinclude -Itools -fsyntax-only "$WORK/header-check.cpp"; then
+            echo "ok   $compiler tools/$name"
+        else
+            echo "FAIL $compiler tools/$name"
+            fail=1
+        fi
+    done
+done
+
 for compiler in g++ clang++; do
     case "$compiler" in
         g++) name=gcc ;;
@@ -66,8 +79,11 @@ for compiler in g++ clang++; do
 
     step "translation units, $compiler, -fsyntax-only"
     for tu in tests/test_main.cpp tests/test_clock.cpp tests/test_protocol.cpp \
-              tests/test_stats.cpp tests/test_scope.cpp examples/bench_clock.cpp; do
-        if "$compiler" "${FLAGS[@]}" -Iinclude -isystem "$gtest_include" -fsyntax-only "$tu"; then
+              tests/test_stats.cpp tests/test_scope.cpp tests/test_json.cpp \
+              tests/test_fingerprint.cpp tests/test_report.cpp tests/test_evaluate.cpp \
+              tests/test_cpuinfo.cpp tools/main.cpp tools/doctor.cpp tools/env_linux.cpp \
+              examples/bench_clock.cpp; do
+        if "$compiler" "${FLAGS[@]}" -Iinclude -Itools -isystem "$gtest_include" -fsyntax-only "$tu"; then
             echo "ok   $compiler $tu"
         else
             echo "FAIL $compiler $tu"

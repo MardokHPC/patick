@@ -2,6 +2,7 @@
 // The recorder that owns the samples, the RAII scope, and bench().
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -61,6 +62,8 @@ struct Measurement {
     double max_ns = 0.0;
     double mean_ns = 0.0;
     double variance_ns = 0.0;
+    /// Log2 shape histogram of the samples, indexable with stats::bucket_index.
+    std::array<std::uint64_t, stats::kShapeBuckets> buckets{};
 };
 
 /// The protocol field a run violates; the cap is checked first because it cuts the run.
@@ -125,7 +128,10 @@ public:
         m.median_ns = stats::median_sorted(sorted);
         m.p90_ns = stats::p90_sorted(sorted);
         stats::welford accumulator;
-        for (const std::uint64_t ns : sorted) accumulator.add(static_cast<double>(ns));
+        for (const std::uint64_t ns : sorted) {
+            accumulator.add(static_cast<double>(ns));
+            ++m.buckets[static_cast<std::size_t>(stats::bucket_index(ns))];
+        }
         m.mean_ns = accumulator.mean();
         m.variance_ns = accumulator.variance();
         return m;

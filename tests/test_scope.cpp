@@ -201,6 +201,62 @@ TEST(Recorder, CountsZeroNanosecondSamples) {
     EXPECT_DOUBLE_EQ(m.median_ns, 0.0);
 }
 
+// The histogram is the report's, so it has to agree with the samples it counts.
+TEST(Recorder, HistogramSumsToTheSampleCount) {
+    reset_fake();
+    for (int i = 0; i < 10; ++i) g_table[i] = static_cast<std::uint64_t>(100 - i * 10);
+    patick::Recorder recorder("hist", fake_table_clock(), patick::protocol::defaults(), 10);
+    for (int i = 0; i < 10; ++i) {
+        patick::scope sample(recorder);
+    }
+    const patick::Measurement m = recorder.measurement();
+    ASSERT_EQ(m.samples, 10ull);
+
+    std::uint64_t total = 0;
+    int occupied = 0;
+    for (const std::uint64_t count : m.buckets) {
+        total += count;
+        if (count != 0) ++occupied;
+    }
+    EXPECT_EQ(total, m.samples);
+    EXPECT_EQ(occupied, 10) << "ten distinct values land in ten buckets";
+}
+
+TEST(Recorder, AKnownSampleLandsInItsBucket) {
+    reset_fake(250);
+    patick::Recorder recorder("bucket", fake_clock(), patick::protocol::defaults(), 4);
+    {
+        patick::scope sample(recorder);
+    }
+    const patick::Measurement m = recorder.measurement();
+    const int index = patick::stats::bucket_index(250);
+    EXPECT_EQ(m.buckets[static_cast<std::size_t>(index)], 1ull);
+    EXPECT_LE(patick::stats::bucket_edge(index), 250.0);
+    EXPECT_GT(patick::stats::bucket_edge(index + 1), 250.0);
+
+    std::uint64_t total = 0;
+    for (const std::uint64_t count : m.buckets) total += count;
+    EXPECT_EQ(total, 1ull);
+}
+
+// reset() leaves no samples, so the next measurement starts with an empty histogram.
+TEST(Recorder, ResetLeavesAnEmptyHistogram) {
+    reset_fake(250);
+    patick::Recorder recorder("reset-hist", fake_clock(), patick::protocol::defaults(), 4);
+    {
+        patick::scope sample(recorder);
+    }
+    const std::size_t expected = static_cast<std::size_t>(patick::stats::bucket_index(250));
+    EXPECT_EQ(recorder.measurement().buckets[expected], 1ull);
+
+    recorder.reset();
+    const patick::Measurement m = recorder.measurement();
+    EXPECT_EQ(m.samples, 0ull);
+    std::uint64_t total = 0;
+    for (const std::uint64_t count : m.buckets) total += count;
+    EXPECT_EQ(total, 0ull);
+}
+
 // The verdict table, independent of any clock.
 TEST(RunVerdict, NamesTheFieldTheRunViolates) {
     const patick::protocol p = patick::protocol::defaults();

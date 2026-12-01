@@ -90,6 +90,8 @@ One limit, on Windows. The CPU time of a child comes in 15.625 ms ticks, so the 
 its upper limit over the seven windows: a clean machine reads 1.0, and on a 100 ms benchmark the
 gate can only see a neighbour that takes a third of the wall. The sharp instrument on Windows is the
 spread of the run medians, not the CPU share. On Linux `wait4` reports the exact CPU time and the
-exact switches. The fingerprint says which, in `cpu_time_resolution_ns`.
+exact switches. The document says which values it could read: `cpu_time_ratio` and
+`involuntary_context_switches` are `null` where the platform cannot report them, and a null is not a
+zero.
 
 That split is deliberate: a tool that decides before it can refuse is a timer with opinions.

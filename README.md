@@ -125,8 +125,15 @@ so `governor` is `not_applicable`; a cpufreq driver that never decides the verdi
 says so in each `detail` instead of pretending.
 
 `patick doctor` is honest about its own resolution. On Windows the process CPU time advances once
-per scheduler tick (15.6 ms), so the `noisy` window is 2 s and the CPU share is an upper bound, not
-a measurement — the `detail` names the resolution.
+per scheduler tick (15.6 ms), so the `noisy` window is 2 s, the counter is carried to its upper bound
+and the CPU share is not a measurement — the `detail` names the resolution. On Linux the CPU time is
+read from `CLOCK_PROCESS_CPUTIME_ID`, which ticks in nanoseconds, so the window is 50 ms and the
+`detail` says so.
+
+The first arm64 capture (a GitHub runner, Ubuntu 24.04 on an Azure VM) is refused for exactly that
+reason: one involuntary context switch in 50 ms, `NOISY_NEIGHBOR`, exit 2, on a machine whose CPU
+share was 99.7% of the wall. A shared runner is not a measurement host, and the doctor says so
+before a baseline is taken.
 
 ## When to use it
 

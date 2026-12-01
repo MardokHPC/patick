@@ -10,7 +10,10 @@
 #include <vector>
 
 #include "env.hpp"
+#include "environment.hpp"
 #include "evaluate.hpp"
+#include "human.hpp"
+#include "verdict_rules.hpp"
 
 #include <patick/clock.hpp>
 #include <patick/scope.hpp>
@@ -19,91 +22,6 @@
 
 namespace patick::tools {
 namespace {
-
-constexpr int kDriftWindows = 10;
-constexpr std::uint64_t kDriftWindowNs = 20'000'000;
-constexpr int kDriftWindowAttempts = 2'000'000;
-
-struct drift_probe {
-    bool measured = false;
-    double ppm = -1.0;
-};
-
-/// Ten windows: the spread of tsc-per-reference-nanosecond is the drift, a constant bias cancels.
-drift_probe measure_drift(const clock_pair& tsc, const reference_clock& wall) {
-    drift_probe probe;
-    if (tsc.begin == nullptr || tsc.end == nullptr || tsc.hz == 0) return probe;
-    if (wall.now == nullptr || wall.hz == 0) return probe;
-
-    std::vector<double> ratios;
-    ratios.reserve(kDriftWindows);
-    for (int window = 0; window < kDriftWindows; ++window) {
-        const std::uint64_t wall_start = wall.now();
-        const std::uint64_t tsc_start = tsc.begin();
-        std::uint64_t wall_end = wall_start;
-        bool reached = false;
-        for (int attempt = 0; attempt < kDriftWindowAttempts; ++attempt) {
-            wall_end = wall.now();
-            if (wall_end < wall_start) return {};  // a backwards reference is not a measurement
-            if (ticks_to_ns(wall_end - wall_start, wall.hz) >= kDriftWindowNs) {
-                reached = true;
-                break;
-            }
-        }
-        if (!reached) return {};
-        const std::uint64_t tsc_stop = tsc.end();
-        const std::uint64_t wall_stop = wall.now();
-        if (tsc_stop <= tsc_start || wall_stop <= wall_start) continue;
-        const std::uint64_t wall_ns = ticks_to_ns(wall_stop - wall_start, wall.hz);
-        if (wall_ns == 0) continue;
-        ratios.push_back(static_cast<double>(tsc_stop - tsc_start) / static_cast<double>(wall_ns));
-    }
-    probe.ppm = drift_ppm(ratios);
-    probe.measured = probe.ppm >= 0.0;
-    return probe;
-}
-
-/// The chosen reference decides whether a drift comparison against it can prove anything.
-std::string drift_check_name(const clock_info& clock, const platform_environment& environment) {
-    if (clock.source != clock_source::tsc) return "not_applicable";
-    if (environment.os == "Windows") return "unknown_or_same_source";
-    if (environment.clocksource.empty()) return "unknown_or_same_source";
-    // hyperv_clocksource_tsc_page reads the tsc too: a name that contains tsc is not independent.
-    if (environment.clocksource.find("tsc") != std::string::npos) return "same_source";
-    return "independent";
-}
-
-fingerprint build_fingerprint(const platform_environment& environment) {
-    fingerprint record;
-    record.hard.cpu_vendor = environment.cpu_vendor;
-    record.hard.cpu_family = environment.cpu_family;
-    record.hard.cpu_model = environment.cpu_model;
-    record.hard.cpu_stepping = environment.cpu_stepping;
-    record.hard.arch = environment.arch;
-    record.hard.os = environment.os;
-
-    const clock_info& clock = patick::clock::init();
-    const reference_clock wall = reference();
-    record.hard.clock_source = clock.name;
-    record.hard.tsc_hz = clock.source == clock_source::tsc ? clock.hz : 0;
-    record.hard.virt = classify_virtualization(environment.hypervisor,
-                                               environment.system_manufacturer,
-                                               environment.system_product);
-
-    record.soft.logical_cpus = environment.logical_cpus;
-    record.soft.physical_cores = environment.physical_cores;
-    record.soft.os_version = environment.os_version;
-    record.soft.scaling_driver = environment.scaling_driver;
-    record.soft.governor = environment.governor;
-    record.soft.reference_source = wall.name == nullptr ? "" : wall.name;
-    record.soft.hypervisor = environment.hypervisor;
-    record.soft.hypervisor_vendor = environment.hypervisor_vendor;
-    record.soft.affinity = environment.affinity;
-    record.soft.priority = environment.priority;
-    record.soft.power_plan_guid = environment.power_plan_guid;
-    record.soft.reference_hz = wall.hz;
-    return record;
-}
 
 std::string frequency_text(std::uint64_t hz) {
     char buffer[64];
@@ -118,12 +36,6 @@ std::string frequency_text(std::uint64_t hz) {
 std::string ppm_text(double ppm) {
     char buffer[64];
     std::snprintf(buffer, sizeof buffer, "%.1f ppm", ppm);
-    return buffer;
-}
-
-std::string percent_text(double ratio) {
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%.1f%%", ratio * 100.0);
     return buffer;
 }
 
@@ -259,37 +171,22 @@ void pad(std::ostream& out, std::string_view text, std::size_t width) {
 
 doctor_outcome run_doctor() {
     const platform_environment environment = collect_platform_environment();
-    fingerprint record = build_fingerprint(environment);
     const clock_info& clock = patick::clock::init();
 
-    record.soft.drift_check = drift_check_name(clock, environment);
+    fingerprint_observations observed = observations_of(environment);
+    observed.drift_check = drift_check_name(clock, environment);
     drift_probe probe;
-    if (record.soft.drift_check == "independent") {
+    if (observed.drift_check == "independent") {
         probe = measure_drift(selected_clock(), reference());
     }
-    if (probe.measured) record.soft.tsc_drift_ppm = probe.ppm;
+    if (probe.measured) {
+        observed.drift_ppm = probe.ppm;
+        observed.drift_measured = true;
+    }
+    const fingerprint record = build_fingerprint(environment, observed);
 
-    environment_observation observation;
-    observation.drift_measured = record.soft.tsc_drift_ppm >= 0.0;
-    observation.drift_ppm = record.soft.tsc_drift_ppm >= 0.0 ? record.soft.tsc_drift_ppm : 0.0;
-    observation.drift_check = record.soft.drift_check;
-    observation.governor_visible = !environment.scaling_driver.empty();
-    observation.scaling_driver = environment.scaling_driver;
-    observation.governor = environment.governor;
-    observation.involuntary_context_switches = environment.involuntary_context_switches;
-    observation.cpu_time_measured = environment.cpu_time_readable && environment.wall_ns > 0;
-    // The counter truncates both ends of the window, so it is carried to its upper limit.
-    const double cpu_time_ns = static_cast<double>(environment.cpu_time_ns) +
-                               2.0 * static_cast<double>(environment.cpu_time_resolution_ns);
-    observation.cpu_time_ratio =
-        observation.cpu_time_measured ? cpu_time_ns / static_cast<double>(environment.wall_ns) : -1.0;
-    // Two clocks bracket the window, so the share can read a hair over one; it cannot be one.
-    if (observation.cpu_time_ratio > 1.0) observation.cpu_time_ratio = 1.0;
     // spread and the effective threshold need the seven runs of a run, which the doctor has not.
-
-    record.soft.involuntary_context_switches = environment.involuntary_context_switches;
-    record.soft.cpu_time_ratio = observation.cpu_time_ratio;
-
+    const environment_observation observation = observation_from(record);
     evaluation verdict = evaluate(observation);
     // No clock is a refusal without a reason code: the platform cannot be measured at all.
     if (clock.hz == 0) verdict = {false, reason_code::none, next_action::stop};

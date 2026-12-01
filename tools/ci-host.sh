@@ -81,7 +81,10 @@ for compiler in g++ clang++; do
     for tu in tests/test_main.cpp tests/test_clock.cpp tests/test_protocol.cpp \
               tests/test_stats.cpp tests/test_scope.cpp tests/test_json.cpp \
               tests/test_fingerprint.cpp tests/test_report.cpp tests/test_evaluate.cpp \
-              tests/test_cpuinfo.cpp tools/main.cpp tools/doctor.cpp tools/env_linux.cpp \
+              tests/test_cpuinfo.cpp tests/test_verdict_report.cpp tests/test_verdict_rules.cpp \
+              tests/test_process.cpp tests/bench_fixture.cpp \
+              tools/main.cpp tools/doctor.cpp tools/environment.cpp tools/run.cpp \
+              tools/compare.cpp tools/process_linux.cpp tools/env_linux.cpp \
               examples/bench_clock.cpp; do
         if "$compiler" "${FLAGS[@]}" -Iinclude -Itools -isystem "$gtest_include" -fsyntax-only "$tu"; then
             echo "ok   $compiler $tu"

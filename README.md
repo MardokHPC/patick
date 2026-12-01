@@ -3,23 +3,22 @@
 [![CI](https://github.com/MardokHPC/patick/actions/workflows/ci.yml/badge.svg)](https://github.com/MardokHPC/patick/actions/workflows/ci.yml)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![C++](https://img.shields.io/badge/C%2B%2B-20-blue?logo=cplusplus&logoColor=white)
-![Status](https://img.shields.io/badge/status-M3%20of%206-orange)
+![Status](https://img.shields.io/badge/status-M4%20of%206-orange)
 
 **Measure a C++20 function on the CPU and get a verdict — pass, regression, suspect — or a refusal
 when the machine cannot produce a credible number.** Header-only, zero dependencies, one JSON object
 on stdout, exit codes 0/1/2/3. The product is the verdict and the refusal, not the timer.
 
-> **Status: M3 of M6 — it certifies the machine and writes the report; it does not decide yet.**
+> **Status: M4 of M6 — it measures, decides and refuses. The agent skill and the tag are M5.**
 >
 > **In this tree:** the clock layer (`tsc.hpp`, `clock.hpp`: CPUID, `lfence; rdtsc` …
 > `rdtscp; lfence`, QPC / `CLOCK_MONOTONIC` / `cntvct_el0`, ticks→ns at 128 bits, a clock that is
 > chosen and recorded), the measurement layer (`protocol.hpp`, `stats.hpp`, `scope.hpp`), the report
-> layer (`json.hpp`, `fingerprint.hpp`, `verdict.hpp`, `report.hpp`: `patick/1` documents, a writer
-> that refuses what it cannot reread, a strict reader, the hard/soft machine fields, the five reason
-> codes), and the `patick doctor` CLI with its platform environment on Windows and Linux.
+> layer (`json.hpp`, `fingerprint.hpp`, `verdict.hpp`, `report.hpp`, `verdict_report.hpp`: `patick/1`
+> documents, a writer that refuses what it cannot reread, a strict reader, the hard/soft machine
+> fields, the five reason codes), and the CLI: `patick doctor`, `patick run` and `patick compare`.
 >
-> **Not in this tree:** `run`, `compare`, the verdict (M4) and the agent skill (M5). M3 *certifies*
-> the machine and *describes* the measurement; it does not yet call a change a regression.
+> **Not in this tree:** the agent skill, the installed docs and the `v0.1.0` tag (M5).
 
 ## What it is
 
@@ -78,6 +77,14 @@ next        report-pass
 
 `patick doctor --json` writes the same answer as a `patick/1` document on stdout.
 
+Then measure a benchmark and decide:
+
+```console
+$ patick run --json --label sum -- examples\patick_bench_sum > baseline.json   # exit 0: a baseline
+$ patick run --label sum --baseline baseline.json -- examples\patick_bench_sum
+                                                                               # 0 pass, 1 regression, 2 suspect
+```
+
 As a dependency:
 
 ```cmake
@@ -135,22 +142,71 @@ reason: one involuntary context switch in 50 ms, `NOISY_NEIGHBOR`, exit 2, on a 
 share was 99.7% of the wall. A shared runner is not a measurement host, and the doctor says so
 before a baseline is taken.
 
+## The verdict
+
+`run` supervises the benchmark: three warm-up invocations, then seven measured ones, one process
+each. It owns the fingerprint it measured itself, never the one the benchmark declared, and it
+decides:
+
+```console
+$ patick run --label sum -- examples\patick_bench_sum
+487.0 ns median, spread 2.3%
+suspect: SPREAD_TOO_WIDE - close the processes, pin the run (`taskset -c <cpu>` on Linux, `start /affinity` on Windows), use an exclusive runner
+$ echo %ERRORLEVEL%
+2
+```
+
+That is the artifact in [`docs/bench/verdict/1-sum-refused.json`](docs/bench/verdict/1-sum-refused.json)
+on this desktop: the seven run medians sit on two clock states, 476 ns and 487 ns, and 2.31% is
+past the protocol's 2%. The tool says no instead of publishing a number that moves with the
+processor. A pass prints the same two lines with `pass:` and the delta against the baseline, and on
+Linux it is reachable: [`docs/bench/verdict/3-wsl-pass.json`](docs/bench/verdict/3-wsl-pass.json) is a
+`baseline` capture and a `pass` against it on WSL2, seven runs at 3800 ns, delta 0.0%, the effective
+threshold widened to 7.9% by the run noise.
+
+```text
+patick doctor [--json]                       # 0 trusted, 2 not trusted, 3 error
+patick run [--label NAME] [--baseline B.json] [--json] -- CMD [ARGS...]
+                                             # 0 pass or baseline, 1 regression, 2 suspect, 3 error
+patick compare --baseline B.json --current C.json [--json]
+                                             # 0 pass, 1 regression, 2 suspect, 3 error
+```
+
+The label is optional: without it the benchmark's own file name is used, which is why the recovery
+command a refusal prints (`patick run --json -- <bench> > baseline.json`) works as written.
+
+`--json` writes one `patick/1` document with `kind: "verdict"` on stdout and the human lines on
+stderr, so `patick run --json -- bench > baseline.json` produces a file `--baseline` accepts: a
+baseline may be a measurement document or a verdict document, and both readers open the nested
+measurement. `run` never writes a file itself.
+
+`compare` decides from two documents and never touches the machine: no clock, no process, no
+fingerprint of its own. The five reason codes of the doctor are the same five here, and a
+regression is one of them not firing while the median grows past the effective threshold:
+
+```json
+{"schema":"patick/1","kind":"verdict","verdict":"regression","error_code":null,
+ "reason_code":null,"fix":null,"next_action":"report-regression",
+ "baseline":{"label":"parse","date":"...","median_ns":485.0},
+ "measurement":{...},"delta_ns":27.0,"delta_ratio":0.0557}
+```
+
 ## When to use it
 
-Today: to find out whether a machine can be a measurement host at all. `patick doctor` is the piece
-that already does its job, and it refuses a throttled governor, a drifting TSC or a neighbour
-stealing the CPU with the reason and the fix; a VM it records in the fingerprint, and refusing a
-baseline taken on another machine is `compare`, in M4. The library gives you a clock that reports
-which source it chose, a recorder whose scope does not allocate inside the measured region, exact
-median / p10 / p90 with a documented interpolation rule, and a loop that fills the protocol's
-minimums and stops at its cap.
+Today: to call a change in a C++ function either a regression or noise, on a machine that has
+passed `patick doctor`. The function is measured in-process, the benchmark prints one `patick/1`
+measurement per invocation, and `run` does the rest — warm-up, seven runs, the environment
+fingerprint, the verdict. On a machine that cannot produce a credible number the command refuses
+with exit 2 and the reason, before you commit anything.
 
-For the verdict, M4. Use `std::chrono` until then.
+The use case is narrow on purpose: a bare-metal machine with a performance gate, a function measured
+in-process that costs 50–500 ns, and a change you have to call either a regression or noise. If your
+measurement takes seconds, `hyperfine` is the right tool. If you need to know *where* the time
+went, you need a profiler.
 
-When it is done, the use case is narrow on purpose: a bare-metal machine with a performance gate,
-a function measured in-process that costs 50–500 ns, and a change you have to call either a
-regression or noise. If your measurement takes seconds, `hyperfine` is the right tool. If you need
-to know *where* the time went, you need a profiler.
+For an agent, the answer is the exit code plus one JSON object: `next_action` says `report-pass`,
+`report-regression`, `fix-environment` or `recapture-baseline`, and `fix` says it in a sentence a
+person can act on. The skill that teaches an agent to read it is M5.
 
 ## Limits
 
@@ -211,6 +267,33 @@ reference: on Windows 8+ QPC is TSC-based when the TSC is invariant, so the arti
 artifact is produced by `patick_bench_clock`, built with the examples:
 `build-host\examples\patick_bench_clock.exe > docs\bench\clock-floor.json`.
 
+### The verdict on this machine
+
+[`docs/bench/verdict/1-sum-refused.json`](docs/bench/verdict/1-sum-refused.json) (2026-12-01, Intel
+i7-8700K, Windows 10 19045, plan `Ultimate Performance`):
+
+| what | value |
+|---|---|
+| run medians (7) | 476, 476, 487, 487, 487, 476, 487 ns |
+| median of the medians | 487.0 ns |
+| spread of the run medians | 2.31%, past the protocol's 2% |
+| verdict | `suspect`, `SPREAD_TOO_WIDE`, exit 2 |
+| `cpu_time_ratio` | 1.0 (the child kept the CPU) |
+| `involuntary_context_switches` | null (not readable on Windows) |
+
+The machine sits on one of two clock states and stays there for a whole run, so the medians are
+bimodal and 2.31% apart. That is the case the spread check exists for: the number would move with
+the processor, and `patick` refuses to publish it. The artifact is kept because the refusal is the
+product.
+
+On WSL2, where the run windows do agree, the whole loop closes:
+[`2-wsl-baseline.json`](docs/bench/verdict/2-wsl-baseline.json) captures a baseline (3800 ns, spread
+0.0%, `cpu_time_ratio` 1.0, six involuntary switches recorded and not gating) and
+[`3-wsl-pass.json`](docs/bench/verdict/3-wsl-pass.json) is the `pass` against it with
+`delta_ratio` 0.0% and the effective threshold at 7.9%. It is a VM: the fingerprint says
+`virtualization: guest` and the clock is `monotonic`, so it is evidence that the Linux path works,
+not a number to quote about the code.
+
 ## Layout
 
 ```text
@@ -223,12 +306,22 @@ include/patick/
 ├── json.hpp         a JSON value, a parser and a dumper
 ├── fingerprint.hpp  the hard and soft machine fields, virtualization classification
 ├── verdict.hpp      the five reason codes, their fix, the next action
-├── report.hpp       patick/1 documents, the total writer, the strict reader
+├── report.hpp       patick/1 measurement and doctor documents, the strict reader
+├── verdict_report.hpp  the kind=verdict document, its writer and strict reader
 └── patick.hpp       umbrella header
 tools/
-├── main.cpp         the CLI: doctor in this milestone, run and compare refused with 3
-├── doctor.hpp/.cpp  the fingerprint, the drift probe, the five checks, two output shapes
-├── evaluate.hpp     the verdict rules: pure, no OS call, so a test can drive every branch
+├── main.cpp         the CLI: doctor, run, compare
+├── doctor.hpp/.cpp  the five checks and two output shapes
+├── run.hpp/.cpp     the supervisor: warm-up, seven runs, fingerprint, verdict
+├── compare.hpp/.cpp two documents, one verdict, no machine
+├── verdict_rules.hpp  judge(): the five rules and the medians, pure and tested
+├── evaluate.hpp     the environment rules: pure, no OS call, so a test drives every branch
+├── environment.hpp/.cpp  fingerprint, drift probe and date, shared by doctor and run
+├── process.hpp      spawn without a shell, capture stdout, timeout, the child's CPU time
+├── process_win.cpp / process_linux.cpp
+├── command.hpp      one document on stdout, the human lines on stderr
+├── document.hpp     reading a baseline: measurement or verdict, one nested measurement
+├── human.hpp        the two human lines both commands write
 ├── cpuinfo.hpp      the CPU identity: CPUID on x86-64, /proc/cpuinfo on aarch64
 ├── env.hpp          what the platform reports about itself, one TU per OS
 └── env_win.cpp / env_linux.cpp
@@ -241,14 +334,20 @@ tests/
 ├── test_json.cpp        parse/dump round-trip, non-finite, UTF-8, duplicates, depth
 ├── test_fingerprint.cpp hard/soft fields, virtualization classification
 ├── test_report.cpp      schema, round-trip, what the writer refuses, what the reader rejects
+├── test_verdict_report.cpp  the verdict document, every invariant, both directions
 ├── test_evaluate.cpp    the five rules, the precedence, the fingerprint comparison
+├── test_verdict_rules.cpp   judge() on synthetic measurements: every branch, no clock
+├── test_process.cpp     a child's exit, its timeout, its long line, a command that is not there
 ├── test_cpuinfo.cpp     aarch64 /proc/cpuinfo parsing
-└── run_expect.cmake     the CLI smoke test: a document on stdout, run refused with 3
+├── bench_fixture.cpp    a real benchmark and the misbehaving children the process tests need
+├── fixtures/            eleven synthetic documents: one exit code each, no machine
+└── run_expect.cmake     the CLI cases: exit code and needle, both
 examples/
-└── bench_clock.cpp      chrono vs patick clock-pair floor -> docs/bench/clock-floor.json
+├── bench_clock.cpp      chrono vs patick clock-pair floor -> docs/bench/clock-floor.json
+└── bench_sum.cpp        the benchmark `patick run` supervises -> docs/bench/verdict/
 docs/
 ├── protocol.md          the constants, the statistics, what the protocol does not do
-├── verdict.md           exit codes, reason codes, error codes
+├── verdict.md           exit codes, reason codes, error codes, the document
 └── bench/               the artifacts, one file per captured run
 cmake/patick-config.cmake.in
 CMakeLists.txt     INTERFACE target, fatal warnings, install + export

@@ -347,19 +347,22 @@ inline bool valid_measurement(const measurement_report& report) {
     return valid_summary(report.summary);
 }
 
+/// Every refusal the measurement writer makes, in one place: the verdict writer embeds a measurement.
+inline report_error measurement_error(const measurement_report& report) {
+    if (!report.protocol_config.validate().ok()) return report_error::protocol_not_contract;
+    if (report.runs.empty() || !valid_measurement(report)) return report_error::invalid_report;
+    if (report.summary.protocol_ok != report.summary.protocol_field.empty()) {
+        return report_error::invalid_report;
+    }
+    return report_error::none;
+}
+
 }  // namespace detail
 
 /// Compact, deterministic, one trailing newline; refuses what it cannot write honestly.
 inline report_error write_measurement(std::ostream& out, const measurement_report& report) {
-    if (!report.protocol_config.validate().ok()) return report_error::protocol_not_contract;
-    if (report.runs.empty()) return report_error::invalid_report;
-    if (!detail::valid_measurement(report)) return report_error::invalid_report;
-    if (report.summary.protocol_ok && !report.summary.protocol_field.empty()) {
-        return report_error::invalid_report;
-    }
-    if (!report.summary.protocol_ok && report.summary.protocol_field.empty()) {
-        return report_error::invalid_report;
-    }
+    const report_error error = detail::measurement_error(report);
+    if (error != report_error::none) return error;
     out << json::dump(detail::measurement_json(report)) << '\n';
     return report_error::none;
 }
@@ -800,6 +803,81 @@ inline bool read_summary(const json::value& node, summary_report& summary, repor
     return true;
 }
 
+/// The whole measurement document: the verdict document nests one, so both readers share it.
+inline bool read_measurement_document(const json::value& node, measurement_report& out,
+                                      report_error& error) {
+    if (!node.is_object()) {
+        error = report_error::wrong_type;
+        return false;
+    }
+    const json::object& members = node.members();
+    if (!only_keys(members, {"schema", "kind", "date", "label", "protocol", "fingerprint", "runs",
+                             "summary"})) {
+        error = report_error::unknown_key;
+        return false;
+    }
+    std::string schema;
+    if (!read_string(members, "schema", schema, error)) return false;
+    if (std::string_view(schema) != kReportSchema) {
+        error = report_error::schema_mismatch;
+        return false;
+    }
+    std::string kind;
+    if (!read_string(members, "kind", kind, error)) return false;
+    if (std::string_view(kind) != kMeasurementKind) {
+        error = report_error::kind_mismatch;
+        return false;
+    }
+    if (!read_nullable_string(members, "date", out.date, error)) return false;
+    if (!read_string(members, "label", out.label, error)) return false;
+
+    const json::value* protocol_node = find(members, "protocol");
+    if (protocol_node == nullptr) {
+        error = report_error::missing_field;
+        return false;
+    }
+    if (!read_protocol(*protocol_node, out.protocol_config, error)) return false;
+    if (!out.protocol_config.validate().ok()) {
+        error = report_error::protocol_not_contract;
+        return false;
+    }
+
+    const json::value* fingerprint_node = find(members, "fingerprint");
+    if (fingerprint_node == nullptr) {
+        error = report_error::missing_field;
+        return false;
+    }
+    if (!fingerprint_node->is_null()) {
+        fingerprint record;
+        if (!read_fingerprint(*fingerprint_node, record, error)) return false;
+        out.fingerprint_value = std::move(record);
+    }
+
+    const json::array* runs = nullptr;
+    if (!read_array(members, "runs", runs, error)) return false;
+    for (const json::value& item : *runs) {
+        run_report run;
+        if (!read_run(item, run, error)) return false;
+        out.runs.push_back(std::move(run));
+    }
+    if (out.runs.empty()) {
+        error = report_error::invalid_value;
+        return false;
+    }
+
+    const json::value* summary_node = find(members, "summary");
+    if (summary_node == nullptr) {
+        error = report_error::missing_field;
+        return false;
+    }
+    if (!read_summary(*summary_node, out.summary, error)) return false;
+    if (out.summary.protocol_ok != out.summary.protocol_field.empty()) {
+        error = report_error::invalid_value;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace detail
 
 /// Strict: one schema, one kind, every key known and present, the protocol is the contract.
@@ -811,78 +889,7 @@ inline measurement_parse_result parse_measurement(std::string_view text) {
         result.offset = parsed.offset;
         return result;
     }
-    const json::value& document = parsed.document;
-    if (!document.is_object()) {
-        result.error = report_error::wrong_type;
-        return result;
-    }
-    const json::object& members = document.members();
-    report_error& error = result.error;
-    if (!detail::only_keys(members, {"schema", "kind", "date", "label", "protocol", "fingerprint",
-                                     "runs", "summary"})) {
-        error = report_error::unknown_key;
-        return result;
-    }
-
-    std::string schema;
-    if (!detail::read_string(members, "schema", schema, error)) return result;
-    if (std::string_view(schema) != kReportSchema) {
-        error = report_error::schema_mismatch;
-        return result;
-    }
-    std::string kind;
-    if (!detail::read_string(members, "kind", kind, error)) return result;
-    if (std::string_view(kind) != kMeasurementKind) {
-        error = report_error::kind_mismatch;
-        return result;
-    }
-    if (!detail::read_nullable_string(members, "date", result.report.date, error)) return result;
-    if (!detail::read_string(members, "label", result.report.label, error)) return result;
-
-    const json::value* protocol_node = detail::find(members, "protocol");
-    if (protocol_node == nullptr) {
-        error = report_error::missing_field;
-        return result;
-    }
-    if (!detail::read_protocol(*protocol_node, result.report.protocol_config, error)) return result;
-    if (!result.report.protocol_config.validate().ok()) {
-        error = report_error::protocol_not_contract;
-        return result;
-    }
-
-    const json::value* fingerprint_node = detail::find(members, "fingerprint");
-    if (fingerprint_node == nullptr) {
-        error = report_error::missing_field;
-        return result;
-    }
-    if (!fingerprint_node->is_null()) {
-        fingerprint record;
-        if (!detail::read_fingerprint(*fingerprint_node, record, error)) return result;
-        result.report.fingerprint_value = std::move(record);
-    }
-
-    const json::array* runs = nullptr;
-    if (!detail::read_array(members, "runs", runs, error)) return result;
-    for (const json::value& item : *runs) {
-        run_report run;
-        if (!detail::read_run(item, run, error)) return result;
-        result.report.runs.push_back(std::move(run));
-    }
-    if (result.report.runs.empty()) {
-        error = report_error::invalid_value;
-        return result;
-    }
-
-    const json::value* summary_node = detail::find(members, "summary");
-    if (summary_node == nullptr) {
-        error = report_error::missing_field;
-        return result;
-    }
-    if (!detail::read_summary(*summary_node, result.report.summary, error)) return result;
-    if (result.report.summary.protocol_ok != result.report.summary.protocol_field.empty()) {
-        error = report_error::invalid_value;
-        return result;
-    }
+    detail::read_measurement_document(parsed.document, result.report, result.error);
     return result;
 }
 
@@ -913,7 +920,7 @@ struct doctor_report {
 
 inline constexpr std::size_t kDoctorCheckCount = 5;
 
-/// Schema order is part of the document; the reader for a verdict arrives in M4.
+/// Schema order is part of the document.
 inline report_error write_doctor(std::ostream& out, const doctor_report& report) {
     static constexpr std::string_view order[kDoctorCheckCount] = {"clock", "drift", "governor",
                                                                  "spread", "noisy"};

@@ -6,9 +6,11 @@ defaults, and `protocol::validate()` compares a record against it field by field
 answers `report_error::protocol_not_contract` and `run` turns that into exit code 3 with
 `PROTOCOL_MISMATCH`, naming the field that differs.
 
-Neither `run` nor the verdict exists in this tree yet: they are M4. What exists is `doctor`, which
-reads the machine and does not follow these constants, and the report writer, which refuses a
-document whose protocol is not this one.
+`run` is the only command that produces these numbers. It refuses a benchmark record that does not
+match these constants field by field — and a run under the sample or duration floor is the same
+refusal, because the record's own `protocol_ok` is a claim and the numbers under it are the fact.
+Its own copy of the constants is not a flag: `--runs`, `--threshold` and `--warmup` do not exist. `doctor` reads the machine and does not follow these constants; the
+report writer refuses a document whose protocol is not this one.
 
 The reason is not ceremony. A benchmark that can lengthen its own run until it is green has bought
 the verdict instead of earning it, and an agent that can raise `runs` to 50 will do exactly that the

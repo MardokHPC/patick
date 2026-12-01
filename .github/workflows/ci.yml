@@ -60,6 +60,28 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 600
 
+      # Informational: a shared runner is not a gate, so 0 and 2 both pass.
+      - name: Doctor --json
+        shell: bash
+        run: |
+          exe=build/patick
+          if [ -f "$exe.exe" ]; then exe="$exe.exe"; fi
+          set +e
+          "$exe" doctor --json > doctor.json
+          status=$?
+          set -e
+          cat doctor.json
+          grep -q '"kind":"doctor"' doctor.json
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "doctor exited $status"
+            exit 1
+          fi
+          # The platform TU fills the identity: an empty vendor means it stopped.
+          if grep -q '"cpu_vendor":""' doctor.json; then
+            echo "the fingerprint has no CPU vendor"
+            exit 1
+          fi
+
   sanitizers:
     name: sanitizers (ASan + UBSan)
     runs-on: ubuntu-24.04
@@ -117,6 +139,25 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 600
+
+      - name: Doctor --json
+        shell: bash
+        run: |
+          set +e
+          build/patick doctor --json > doctor.json
+          status=$?
+          set -e
+          cat doctor.json
+          grep -q '"kind":"doctor"' doctor.json
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "doctor exited $status"
+            exit 1
+          fi
+          # aarch64 has no CPUID: an empty vendor or a zero model means /proc/cpuinfo was not read.
+          if grep -q '"cpu_vendor":""' doctor.json || grep -q '"cpu_model":0' doctor.json; then
+            echo "the aarch64 fingerprint has no CPU identity"
+            exit 1
+          fi
 
   # Template, disabled on purpose: a gate needs an exclusive bare-metal runner, a
   # baseline captured there, and the workflow on the default branch.
